@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Goyang Abjad AI - Belajar Vokal & Konsonan</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/vision_bundle.js" crossorigin="anonymous"></script>
+
+    <style>
+        /* Gaya Visual: Ceria, Penuh Warna & Mesra Kanak-Kanak */
+        :root {
+            --vokal-color: #FF4757;
+            --konsonan-color: #2E90FF;
+            --bg-color: #F0F2F5;
+        }
+
+        body {
+            font-family: 'Arial Round', 'Comic Sans MS', cursive, sans-serif;
+            background-color: var(--bg-color);
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            overflow: hidden;
+        }
+
+        /* Bekas Utama */
+        #game-area {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Kamera Besar & Menonjol */
+        #video-container {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: 1;
+            background: #000;
+        }
+
+        #webcam {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1); /* Cermin: Supaya murid senang ikut pergerakan */
+        }
+
+        /* Lapisan Antaramuka (UI) di atas kamera */
+        #ui-layer {
+            position: relative;
+            z-index: 2;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+            height: 100%;
+            justify-content: space-between;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        /* Arahan Kiri & Kanan */
+        .side-guide {
+            position: absolute;
+            bottom: 50px;
+            padding: 20px;
+            border-radius: 20px;
+            color: white;
+            font-size: 24px;
+            font-weight: bold;
+            background: rgba(0,0,0,0.5);
+        }
+        #guide-left { left: 20px; border: 5px solid var(--konsonan-color); }
+        #guide-right { right: 20px; border: 5px solid var(--vokal-color); }
+
+        /* Paparan Huruf Besar */
+        #letter-card {
+            background: white;
+            padding: 30px 60px;
+            border-radius: 40px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            font-size: 150px;
+            font-weight: bold;
+            color: #2c3e50;
+            margin-top: 50px;
+            border: 8px solid #FFD32D;
+            animation: pulse 1.5s infinite;
+        }
+
+        /* Maklum Balas Jawapan */
+        #feedback {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 80%;
+            padding: 40px;
+            border-radius: 30px;
+            text-align: center;
+            display: none;
+            font-size: 45px;
+            color: white;
+            font-weight: bold;
+            text-shadow: 2px 2px 10px rgba(0,0,0,0.5);
+            z-index: 10;
+        }
+
+        #score-board {
+            background: white;
+            padding: 10px 30px;
+            border-radius: 50px;
+            font-size: 24px;
+            font-weight: bold;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+            margin-bottom: 20px;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+
+        /* Status Loading */
+        #status-msg {
+            position: absolute;
+            z-index: 100;
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            top: 20px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="status-msg">Memuatkan Robot Pintar... 🤖</div>
+
+    <div id="game-area">
+        <div id="video-container">
+            <video id="webcam" autoplay playsinline></video>
+        </div>
+
+        <div id="ui-layer">
+            <div id="letter-card">?</div>
+            
+            <div id="feedback"></div>
+
+            <div id="guide-left" class="side-guide">⬅️ KONSONAN<br>(B, C, D...)</div>
+            <div id="guide-right" class="side-guide">VOKAL ➡️<br>(A, E, I, O, U)</div>
+
+            <div id="score-board">Markah: 0</div>
+        </div>
+    </div>
+
+<script type="module">
+    import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/vision_bundle.js";
+
+    const video = document.getElementById("webcam");
+    const letterCard = document.getElementById("letter-card");
+    const feedback = document.getElementById("feedback");
+    const scoreBoard = document.getElementById("score-board");
+    const statusMsg = document.getElementById("status-msg");
+
+    let faceLandmarker;
+    let score = 0;
+    let currentLetter = "";
+    let canAnswer = false;
+
+    const vokal = ["A", "E", "I", "O", "U"];
+    const konsonan = ["B", "C", "D", "F", "G", "H", "J", "K", "L", "M", "N", "P", "R", "S", "T"];
+    const pujian = ["Hebat, awak makin mahir! 🌈", "Teruskan, awak memang pintar! 🚀", "Wah, bijaknya awak! ✨", "Cemerlang! Teruskan usaha! 🏆"];
+    const semangat = ["Jangan putus asa, cuba lagi! 💪", "Sikit lagi! Awak boleh buat! 😊", "Teruskan usaha, awak pasti boleh! ⭐️"];
+
+    // 1. Persediaan Model AI
+    async function setupAI() {
+        const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm");
+        faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task` },
+            runningMode: "VIDEO",
+            numFaces: 1
+        });
+        mulaKamera();
+    }
+
+    // 2. Mula Kamera
+    async function mulaKamera() {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        video.srcObject = stream;
+        video.onloadeddata = () => {
+            statusMsg.style.display = "none";
+            janaSoalan();
+            prosesWajah();
+        };
+    }
+
+    // 3. Jana Soalan Baru
+    function janaSoalan() {
+        const semua = [...vokal, ...konsonan];
+        currentLetter = semua[Math.floor(Math.random() * semua.length)];
+        letterCard.innerText = currentLetter;
+        canAnswer = true;
+        feedback.style.display = "none";
+    }
+
+    // 4. Proses Pengesanan (Loop)
+    async function prosesWajah() {
+        if
